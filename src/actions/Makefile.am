@@ -32,7 +32,6 @@ libfmactions_la_CFLAGS = \
 	$(NULL)
 
 AM_VALAFLAGS = \
-	--thread \
 	--vapidir=$(srcdir)/../vapi \
 	--pkg gio-2.0 \
     --pkg posix \
