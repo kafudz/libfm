@@ -266,6 +266,7 @@ static gboolean _expand_params(GString *str, const char *line,
     GList *head, *l;
     char *tmp, *c;
     const char *scheme;
+    const char *found; /* position inside of scheme */
     char *(*quote_func)(const char *);
     gsize len;
 
@@ -468,11 +469,11 @@ static gboolean _expand_params(GString *str, const char *line,
             break;
         case 's':
             scheme = fm_path_get_basename(fm_path_get_scheme_path(fm_file_info_get_path(file)));
-            c = strchr(scheme, ':');
-            if (c == NULL || c == scheme)
+            found = strchr(scheme, ':');
+            if (found == NULL || found == scheme)
                 g_string_append(str, "file");
             else
-                g_string_append_len(str, scheme, c - scheme);
+                g_string_append_len(str, scheme, found - scheme);
             break;
         case 'u':
             tmp = fm_path_to_uri(fm_file_info_get_path(file));
@@ -531,22 +532,22 @@ static gboolean _expand_params(GString *str, const char *line,
             break;
         case 'x':
             scheme = fm_file_info_get_name(file);
-            c = strrchr(scheme, '.');
-            if (c != NULL)
-                g_string_append(str, &c[1]);
+            found = strrchr(scheme, '.');
+            if (found != NULL)
+                g_string_append(str, &found[1]);
             break;
         case 'X':
             scheme = fm_file_info_get_name(file);
-            c = strrchr(scheme, '.');
-            if (c != NULL)
-                g_string_append(str, &c[1]);
+            found = strrchr(scheme, '.');
+            if (found != NULL)
+                g_string_append(str, &found[1]);
             for (l = head->next; l != NULL; l = l->next)
             {
                 g_string_append_c(str, ' ');
                 scheme = fm_file_info_get_name(l->data);
-                c = strrchr(scheme, '.');
-                if (c != NULL)
-                    g_string_append(str, &c[1]);
+                found = strrchr(scheme, '.');
+                if (found != NULL)
+                    g_string_append(str, &found[1]);
             }
             break;
         default: ; /* ignore invalid */

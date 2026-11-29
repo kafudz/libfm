@@ -99,7 +99,7 @@ FmIcon* fm_icon_from_name(const char* name)
     {
         FmIcon* icon;
         GIcon* gicon;
-        gchar *dot;
+        const char *dot;
         if(g_path_is_absolute(name))
         {
             GFile* gicon_file = g_file_new_for_path(name);
@@ -113,9 +113,9 @@ FmIcon* fm_icon_from_name(const char* name)
         {
             /* some desktop entries have invalid icon name which contains
                suffix so let strip the suffix from such invalid name */
-            dot = g_strndup(name, dot - name);
-            gicon = g_themed_icon_new_with_default_fallbacks(dot);
-            g_free(dot);
+            char *short_name = g_strndup(name, dot - name);
+            gicon = g_themed_icon_new_with_default_fallbacks(short_name);
+            g_free(short_name);
         }
         else
             gicon = g_themed_icon_new_with_default_fallbacks(name);

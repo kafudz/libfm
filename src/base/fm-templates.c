@@ -909,7 +909,7 @@ const gchar *fm_template_get_name(FmTemplate *templ, gint *nlen)
     name = templ->template_file ? fm_path_get_basename(templ->template_file) : NULL;
     if(nlen)
     {
-        char *point;
+        const char *point;
         if(!name)
             *nlen = 0;
         else if((point = strrchr(name, '.')))

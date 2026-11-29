@@ -670,19 +670,20 @@ static gboolean _fm_file_ops_job_link_run(FmFileOpsJob* job)
         GFile* dest;
         GError* err = NULL;
         char* dname = NULL;
+        const char *query_part = NULL;
 
         /* if we drop URI query onto native filesystem, omit query part */
         if (!fm_path_is_native(path) && g_file_is_native(dest_dir))
-            dname = strchr(basename, '?');
+            query_part = strchr(basename, '?');
         /* if basename consist only from query then use first part of it */
-        if (dname == basename)
+        if (query_part == basename)
         {
             basename++;
-            dname = strchr(basename, '&');
+            query_part = strchr(basename, '&');
         }
-        if (dname)
+        if (query_part)
         {
-            _basename = g_strndup(basename, dname - basename);
+            _basename = g_strndup(basename, query_part - basename);
             dname = strrchr(_basename, G_DIR_SEPARATOR);
             g_debug("cutting '%s' to '%s'",basename,dname?&dname[1]:_basename);
             if (dname)

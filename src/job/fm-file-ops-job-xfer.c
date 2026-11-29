@@ -824,12 +824,11 @@ gboolean _fm_file_ops_job_copy_run(FmFileOpsJob* job)
         {
             /* if we drop URI query onto native filesystem, omit query part */
             const char *basename = fm_path_get_basename(path);
-            char *sub_name;
+            const char *query_part = strchr(basename, '?');
 
-            sub_name = strchr(basename, '?');
-            if (sub_name)
+            if (query_part)
             {
-                sub_name = g_strndup(basename, sub_name - basename);
+                char *sub_name = g_strndup(basename, query_part - basename);
                 basename = strrchr(sub_name, G_DIR_SEPARATOR);
                 if (basename)
                     basename++;

@@ -467,7 +467,7 @@ FmPath* fm_path_new_relative(FmPath* parent, const char* rel)
     /* g_debug("fm_path_new_relative: %s", rel); */
     if(G_LIKELY(parent))
     {
-        char* sep;
+        const char* sep;
         /* remove leading slashes */
         while(*rel == '/')
             ++rel;
@@ -623,17 +623,17 @@ FmPath* fm_path_new_for_display_name(const char* path_name)
 
     if (path_name[0] != '/') /* it's an URI */
     {
-        sep = strchr(path_name, ':');
-        if (!sep) /* invalid path */
+        const char *colon = strchr(path_name, ':');
+        if (!colon) /* invalid path */
             /* FIXME: fail on this */
             return fm_path_ref(root_path);
         /* FIXME: should we test for "C:\path..." too? */
-        if (sep[1] != '/') /* something like mailto:xx@yy */
+        if (colon[1] != '/') /* something like mailto:xx@yy */
             return fm_path_new_for_uri(path_name);
-        if (sep[2] != '/') /* malformed URI */
+        if (colon[2] != '/') /* malformed URI */
             return fm_path_new_for_str(path_name); /* FIXME: handle this? */
         path_copy = g_strdup(path_name);
-        c = path_copy + (sep + 3 - path_name); /* set after xx:// */
+        c = path_copy + (colon + 3 - path_name); /* set after xx:// */
         sep = strchr(c, '/');
         if (sep)
         {

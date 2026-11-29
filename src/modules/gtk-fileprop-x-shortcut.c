@@ -125,7 +125,7 @@ _not_the_file:
     if (strcmp(langs[0], "C") != 0)
     {
         /* remove encoding from locale name */
-        char *sep = strchr(langs[0], '.');
+        const char *sep = strchr(langs[0], '.');
         if (sep)
             data->lang = g_strndup(langs[0], sep - langs[0]);
         else
