@@ -86,6 +86,75 @@ static gboolean _fm_file_ops_job_check_paths(FmFileOpsJob* job, GFile* src, GFil
     return (err == NULL);
 }
 
+/*
+ * Same as g_file_copy() but if it has to overwrite an existing local file then
+ * the data are copied into a temporary file in the same directory first, and
+ * the old file is replaced only after that succeeded. Therefore a full disk,
+ * a read error or cancelling does not destroy the old file.
+ * g_file_copy() alone removes the old file before it starts to copy.
+ */
+static gboolean _fm_file_ops_job_replace_file(GFile* src, GFile* dest,
+                                              GFileCopyFlags flags,
+                                              GCancellable* cancellable,
+                                              gpointer progress_data,
+                                              GError** error)
+{
+    GFileType type = G_FILE_TYPE_UNKNOWN;
+    GFile* parent = NULL;
+    GFile* tmp;
+    GError* err = NULL;
+    gboolean ok;
+    int tries = 0;
+
+    if((flags & G_FILE_COPY_OVERWRITE) && g_file_is_native(dest))
+        type = g_file_query_file_type(dest, G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
+                                      cancellable);
+    if(type == G_FILE_TYPE_REGULAR || type == G_FILE_TYPE_SYMBOLIC_LINK)
+        parent = g_file_get_parent(dest);
+    if(parent == NULL) /* nothing to preserve, or we cannot rename there */
+        return g_file_copy(src, dest, flags, cancellable, progress_cb,
+                           progress_data, error);
+
+    for(;;)
+    {
+        char* name = g_strdup_printf(".libfm-%08x.part", g_random_int());
+        tmp = g_file_get_child(parent, name);
+        g_free(name);
+        ok = g_file_copy(src, tmp, flags & ~G_FILE_COPY_OVERWRITE, cancellable,
+                         progress_cb, progress_data, &err);
+        if(ok || !g_error_matches(err, G_IO_ERROR, G_IO_ERROR_EXISTS) ||
+           ++tries >= 16)
+            break;
+        /* the name is in use, that file is not ours, try another one */
+        g_clear_error(&err);
+        g_object_unref(tmp);
+    }
+    g_object_unref(parent);
+
+    if(ok)
+        ok = g_file_move(tmp, dest,
+                         G_FILE_COPY_OVERWRITE | G_FILE_COPY_NOFOLLOW_SYMLINKS |
+                         G_FILE_COPY_NO_FALLBACK_FOR_MOVE,
+                         cancellable, NULL, NULL, &err);
+    if(!ok)
+    {
+        /* remove the incomplete copy, even if the job was cancelled */
+        if(!g_error_matches(err, G_IO_ERROR, G_IO_ERROR_EXISTS))
+            g_file_delete(tmp, NULL, NULL);
+        /* EXISTS here is about the temporary name, the caller must not
+           treat it as a conflict with the destination */
+        else
+        {
+            g_clear_error(&err);
+            g_set_error_literal(&err, G_IO_ERROR, G_IO_ERROR_FAILED,
+                                _("Cannot access destination file"));
+        }
+        g_propagate_error(error, err);
+    }
+    g_object_unref(tmp);
+    return ok;
+}
+
 static gboolean _fm_file_ops_job_copy_file(FmFileOpsJob* job, GFile* src,
                                            GFileInfo* inf, GFile* dest,
                                            FmFolder *src_folder, /* if move */
@@ -403,9 +472,11 @@ _retry_enum_children:
     default:
         flags = G_FILE_COPY_ALL_METADATA|G_FILE_COPY_NOFOLLOW_SYMLINKS;
 _retry_copy:
-        if( !g_file_copy(src, dest, flags, fm_job_get_cancellable(fmjob),
-                         progress_cb, fmjob, &err) )
+        if( !_fm_file_ops_job_replace_file(src, dest, flags,
+                                           fm_job_get_cancellable(fmjob),
+                                           fmjob, &err) )
         {
+            gboolean overwriting = (flags & G_FILE_COPY_OVERWRITE) != 0;
             flags &= ~G_FILE_COPY_OVERWRITE;
 
             /* handle existing files or file name conflict */
@@ -455,10 +526,13 @@ _retry_copy:
                 if(act == FM_JOB_RETRY)
                 {
                     job->current_file_finished = 0;
+                    if(overwriting) /* don't ask about it again */
+                        flags |= G_FILE_COPY_OVERWRITE;
                     goto _retry_copy;
                 }
                 /* FIXME: ask to leave partial content? */
-                if(is_no_space)
+                /* if we were overwriting then dest is the user's old file */
+                if(is_no_space && !overwriting)
                     g_file_delete(dest, fm_job_get_cancellable(fmjob), NULL);
                 ret = FALSE;
                 delete_src = FALSE;
