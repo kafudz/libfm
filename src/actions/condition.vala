@@ -159,7 +159,7 @@ public class FileActionCondition {
 				if(!name_has_owner)
 					return false;
 			}
-			catch(IOError err) {
+			catch(GLib.Error err) {
 				return false;
 			}
 		}
@@ -189,10 +189,14 @@ public class FileActionCondition {
 			// pgrep is not fully portable, but we don't have better options here
 			if(pgrep != null) {
 				int exit_status;
-				if(Process.spawn_command_line_sync(@"$pgrep -x '$process_name'", 
-												null, null, out exit_status)) {
-					if(exit_status == 0)
-						running = true;
+				try {
+					if(Process.spawn_command_line_sync(@"$pgrep -x '$process_name'",
+													null, null, out exit_status)) {
+						if(exit_status == 0)
+							running = true;
+					}
+				}
+				catch(SpawnError err) {
 				}
 			}
 			if(!running)
@@ -301,15 +305,15 @@ public class FileActionCondition {
 	private inline bool match_base_name(List<FileInfo> files, string base_name, bool negated) {
 		// see if all files has the base_name
 		// FIXME: this is inefficient, some optimization is needed later
-		PatternSpec pattern;
+		string pattern;
 		if(match_case)
-			pattern= new PatternSpec(base_name);
+			pattern = base_name;
 		else
-			pattern= new PatternSpec(base_name.casefold()); // FIXME: is this correct?
+			pattern = base_name.casefold(); // FIXME: is this correct?
 		foreach(unowned FileInfo fi in files) {
 			var name = fi.get_name();
 			if(match_case) {
-				if(pattern.match_string(name)) {
+				if(PatternSpec.match_simple(pattern, name)) {
 					// at least 1 file has the base_name
 					if(negated)
 						return false;
@@ -321,7 +325,7 @@ public class FileActionCondition {
 				}
 			}
 			else {
-				if(pattern.match_string(name.casefold())) {
+				if(PatternSpec.match_simple(pattern, name.casefold())) {
 					// at least 1 file has the base_name
 					if(negated)
 						return false;
@@ -426,14 +430,14 @@ public class FileActionCondition {
 	private static bool match_folder(List<FileInfo> files, string folder, bool negated) {
 		// trailing /* should always be implied.
 		// FIXME: this is inefficient, some optimization is needed later
-		PatternSpec pattern;
+		string pattern;
 		if(folder.has_suffix("/*"))
-			pattern = new PatternSpec(folder);
+			pattern = folder;
 		else
-			pattern = new PatternSpec(@"$folder/*");
+			pattern = @"$folder/*";
 		foreach(unowned FileInfo fi in files) {
 			var dirname = fi.get_path().get_parent().to_str();
-			if(pattern.match_string(dirname)) { // at least 1 file is in the folder
+			if(PatternSpec.match_simple(pattern, dirname)) { // at least 1 file is in the folder
 				if(negated)
 					return false;
 			}

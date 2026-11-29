@@ -59,6 +59,7 @@ public class FileActionProfile {
 	}
 
 	private bool launch_once(AppLaunchContext ctx, FileInfo? first_file, List<FileInfo> files, out string? output) {
+		output = null;
 		if(exec == null)
 			return false;
 		var exec_cmd = FileActionParameters.expand(exec, files, false, first_file);
@@ -106,14 +107,15 @@ public class FileActionProfile {
 	}
 
 	public bool launch(AppLaunchContext ctx, List<FileInfo> files, out string? output) {
+		output = null;
 		bool plural_form = FileActionParameters.is_plural(exec);
 		bool ret;
 		if(plural_form) { // plural form command, handle all files at a time
 			ret = launch_once(ctx, files.first().data, files, out output);
 		}
 		else { // singular form command, run once for each file
-			StringBuilder all_output = null;
-			if(output != null)
+			StringBuilder? all_output = null;
+			if(exec_mode == FileActionExecMode.DISPLAY_OUTPUT)
 				all_output = new StringBuilder();
 			foreach(unowned FileInfo fi in files) {
 				string one_output;
@@ -124,7 +126,7 @@ public class FileActionProfile {
 					all_output.append("\n");
 				}
 			}
-			if(all_output != null && output != null)
+			if(all_output != null)
 				output = (owned) all_output.str;
 			ret = true;
 		}

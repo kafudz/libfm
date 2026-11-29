@@ -203,7 +203,6 @@ public string? expand(string? templ, List<FileInfo> files, bool for_display = fa
 public bool is_plural(string? exec) {
 	if(exec == null)
 		return false;
-	var result = new StringBuilder();
 	var len = exec.length;
 	// the first relevent code encountered in Exec parameter
 	// determines whether the command accepts singular or plural forms

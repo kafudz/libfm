@@ -174,10 +174,14 @@ public class FileActionMenu : FileActionObject {
 				string output;
 				int exit_status;
 				var command = FileActionParameters.expand(item_id_prefix[1:-1], files);
-				if(Process.spawn_command_line_sync(command, out output, null, out exit_status)
-					&& exit_status == 0) {
-					string[] item_ids = output.split(";");
-					cache_children(files, item_ids);
+				try {
+					if(Process.spawn_command_line_sync(command, out output, null, out exit_status)
+						&& exit_status == 0) {
+						string[] item_ids = output.split(";");
+						cache_children(files, item_ids);
+					}
+				}
+				catch(SpawnError err) {
 				}
 			}
 			else if(item_id_prefix == "SEPARATOR") {
@@ -199,7 +203,7 @@ public class FileActionMenu : FileActionObject {
 	public string[]? items_list;
 
 	// values cached during menu generation
-	public List<FileActionObject> cached_children;
+	public List<FileActionObject?> cached_children;
 }
 
 public class FileActionItem {
@@ -233,7 +237,7 @@ public class FileActionItem {
 	
 	public FileActionItem.from_menu(FileActionMenu menu, List<FileInfo> files) {
 		this(menu, files);
-		foreach(FileActionObject action_obj in menu.cached_children) {
+		foreach(FileActionObject? action_obj in menu.cached_children) {
 			if(action_obj == null) { // separator
 				children.append(null);
 			}
@@ -283,6 +287,7 @@ public class FileActionItem {
 	}
 
 	public bool launch(AppLaunchContext ctx, List<FileInfo> files, out string? output) {
+		output = null;
 		if(action.type == FileActionType.ACTION) {
 			if(profile != null) {
 				profile.launch(ctx, files, out output);
@@ -292,7 +297,7 @@ public class FileActionItem {
 		return false;
 	}
 
-	public unowned List<FileActionItem>? get_sub_items() {
+	public unowned List<FileActionItem?>? get_sub_items() {
 		if(action != null && action.type == FileActionType.MENU)
 			return children;
 		return null;
@@ -303,7 +308,7 @@ public class FileActionItem {
 	public string? icon;
 	public FileActionObject action;
 	public unowned FileActionProfile profile; // only used by action item
-	public List<FileActionItem>? children; // only used by menu
+	public List<FileActionItem?>? children; // only used by menu
 }
 
 
@@ -331,7 +336,14 @@ private void load_actions_from_dir(string dirname, string? id_prefix) {
 					string id = id_prefix != null ? @"$id_prefix-$name" : name;
 					// ensure that it's not already in the cache
 					if(all_actions.lookup(id) == null) {
-						if(kf.load_from_file(full_path, 0)) {
+						try {
+							kf.load_from_file(full_path, 0);
+						}
+						catch(GLib.Error err) {
+							warning("cannot load %s: %s", full_path, err.message);
+							continue;
+						}
+						{
 							string? type = Utils.key_file_get_string(kf, "Desktop Entry", "Type");
 							FileActionObject action = null;
 							if(type == null || type == "Action") {
