@@ -441,9 +441,10 @@ static void parse_search_uri(FmVfsSearchEnumerator* priv, const char* uri_str)
             else
                 path = g_uri_unescape_string(p, NULL);
             /* g_debug("target folder path: %s", path); */
-            /* add the path to target folders */
-            priv->target_folders = g_slist_prepend(priv->target_folders,
-                                                   fm_file_new_for_commandline_arg(path));
+            /* add the path to target folders; it's NULL on invalid escaping */
+            if (path)
+                priv->target_folders = g_slist_prepend(priv->target_folders,
+                                                       fm_file_new_for_commandline_arg(path));
             g_free(path);
 
             p = sep;
@@ -478,16 +479,24 @@ static void parse_search_uri(FmVfsSearchEnumerator* priv, const char* uri_str)
                     value = NULL;
                 }
                 else /* value == NULL && sep == NULL */
+                {
                     name = g_strdup(params);
+                    value = NULL;
+                }
 
                 /* g_printf("parameter name/value: %s = %s\n", name, value); */
 
-                if(strcmp(name, "show_hidden") == 0)
+                if(value == NULL) /* no value or invalid escaping, ignore it */
+                    ;
+                else if(strcmp(name, "show_hidden") == 0)
                     priv->show_hidden = (value[0] == '1') ? TRUE : FALSE;
                 else if(strcmp(name, "recursive") == 0)
                     priv->recursive = (value[0] == '1') ? TRUE : FALSE;
                 else if(strcmp(name, "name") == 0)
+                {
+                    g_strfreev(priv->name_patterns);
                     priv->name_patterns = g_strsplit(value, ",", 0);
+                }
                 else if(strcmp(name, "name_regex") == 0)
                 {
                     g_free(name_regex);
@@ -512,6 +521,7 @@ static void parse_search_uri(FmVfsSearchEnumerator* priv, const char* uri_str)
                     priv->content_case_insensitive = (value[0] == '1') ? TRUE : FALSE;
                 else if(strcmp(name, "mime_types") == 0)
                 {
+                    g_strfreev(priv->mime_types);
                     priv->mime_types = g_strsplit(value, ";", -1);
 
                     /* For mime_type patterns such as image/* and audio/*,
@@ -570,6 +580,8 @@ static void parse_search_uri(FmVfsSearchEnumerator* priv, const char* uri_str)
                 if(priv->name_case_insensitive)
                     flags |= G_REGEX_CASELESS;
                 priv->name_regex = g_regex_new(name_regex, flags, 0, NULL);
+                if(priv->name_regex == NULL) /* invalid: it must match nothing */
+                    priv->name_regex = g_regex_new("(?!)", G_REGEX_RAW, 0, NULL);
                 g_free(name_regex);
             }
 
@@ -579,6 +591,8 @@ static void parse_search_uri(FmVfsSearchEnumerator* priv, const char* uri_str)
                 if(priv->content_case_insensitive)
                     flags |= G_REGEX_CASELESS;
                 priv->content_regex = g_regex_new(content_regex, flags, 0, NULL);
+                if(priv->content_regex == NULL) /* invalid: it must match nothing */
+                    priv->content_regex = g_regex_new("(?!)", G_REGEX_RAW, 0, NULL);
                 g_free(content_regex);
             }
 
@@ -659,14 +673,15 @@ static gboolean fm_search_job_match_filename(FmVfsSearchEnumerator* priv, GFileI
 
 /* Match one piece of text against the configured content search. */
 static gboolean fm_search_job_match_content_text(FmVfsSearchEnumerator* priv,
-                                                 const char* text)
+                                                 const char* text,
+                                                 GRegexMatchFlags match_flags)
 {
     gboolean ret = FALSE;
 
     if(priv->content_regex)
     {
         /* match using regexp */
-        ret = g_regex_match(priv->content_regex, text, 0, NULL);
+        ret = g_regex_match(priv->content_regex, text, match_flags, NULL);
     }
     else if(priv->content_pattern && priv->content_case_insensitive)
     {
@@ -701,6 +716,8 @@ static gboolean fm_search_job_match_content_line_based(FmVfsSearchEnumerator* pr
     gboolean ret = FALSE;
     gboolean eof = FALSE;
     gboolean last_was_cr = FALSE;
+    /* set while the beginning of the current line was already dropped */
+    GRegexMatchFlags bol = 0;
     gsize keep = 0;
     gsize max_line = FM_SEARCH_MAX_LINE_SIZE;
     char buf[FM_SEARCH_READ_SIZE];
@@ -738,7 +755,8 @@ static gboolean fm_search_job_match_content_line_based(FmVfsSearchEnumerator* pr
             if(buf[i] == '\r')
             {
                 g_string_append_len(line, buf + start, i - start);
-                ret = fm_search_job_match_content_text(priv, line->str);
+                ret = fm_search_job_match_content_text(priv, line->str, bol);
+                bol = 0;
                 g_string_truncate(line, 0);
                 start = i + 1;
                 last_was_cr = TRUE;
@@ -750,7 +768,8 @@ static gboolean fm_search_job_match_content_line_based(FmVfsSearchEnumerator* pr
                 if(!last_was_cr)
                 {
                     g_string_append_len(line, buf + start, i - start);
-                    ret = fm_search_job_match_content_text(priv, line->str);
+                    ret = fm_search_job_match_content_text(priv, line->str, bol);
+                    bol = 0;
                     g_string_truncate(line, 0);
                     if(ret)
                     {
@@ -775,7 +794,7 @@ static gboolean fm_search_job_match_content_line_based(FmVfsSearchEnumerator* pr
         if(eof)
         {
             if(line->len > 0)
-                ret = fm_search_job_match_content_text(priv, line->str);
+                ret = fm_search_job_match_content_text(priv, line->str, bol);
             break;
         }
 
@@ -783,17 +802,34 @@ static gboolean fm_search_job_match_content_line_based(FmVfsSearchEnumerator* pr
          * then keep only a small tail so memory usage stays bounded. */
         if(line->len > max_line)
         {
-            ret = fm_search_job_match_content_text(priv, line->str);
+            gsize len = MIN(keep, line->len);
+            gsize end = line->len;
+            gsize from, back;
+            char saved;
+
+            /* don't cut a UTF-8 character in halves, else the piece is not
+             * valid UTF-8 and non-ASCII text cannot be matched in it */
+            for(back = 1; back <= 3 && back < end; ++back)
+                if(((guchar)line->str[end - back] & 0xc0) != 0x80)
+                {
+                    const char* last = line->str + end - back;
+                    if(g_utf8_get_char_validated(last, back) == (gunichar)-2)
+                        end -= back; /* incomplete character */
+                    break;
+                }
+            saved = line->str[end];
+            line->str[end] = '\0';
+            ret = fm_search_job_match_content_text(priv, line->str,
+                                                   bol | G_REGEX_MATCH_NOTEOL);
+            line->str[end] = saved;
             if(ret)
                 break;
-            if(keep > 0)
-            {
-                gsize len = MIN(keep, line->len);
-                memmove(line->str, line->str + line->len - len, len);
-                g_string_truncate(line, len);
-            }
-            else
-                g_string_truncate(line, 0);
+            from = end - MIN(len, end);
+            while(from > 0 && ((guchar)line->str[from] & 0xc0) == 0x80 &&
+                  end - from < len + 3)
+                --from;
+            g_string_erase(line, 0, from);
+            bol = G_REGEX_MATCH_NOTBOL;
         }
     }
 
@@ -808,43 +844,38 @@ static gboolean fm_search_job_match_content_exact(FmVfsSearchEnumerator* priv,
                                                   GError** error)
 {
     gboolean ret = FALSE;
-    char *buf, *pbuf;
-    gssize size;
+    char *buf;
+    /* Ensure that the buffer is longer than the string being searched
+     * for. Otherwise it's not possible for the buffer to contain a
+     * string fully matching the pattern. */
+    gsize pattern_len = strlen(priv->content_pattern);
+    gsize buf_size = MAX(pattern_len, FM_SEARCH_READ_SIZE / 2) * 2;
+    gsize filled = 0;
 
-    /* Ensure that the allocated buffer is longer than the string being
-     * searched for. Otherwise it's not possible for the buffer to 
-     * contain a string fully matching the pattern. */
-    int pattern_len = strlen(priv->content_pattern);
-    int buf_size = pattern_len > 4095 ? pattern_len : 4095;
-    int bytes_to_read;
+    if(pattern_len == 0) /* empty pattern matches any file */
+        return TRUE;
 
-    buf = g_new(char, buf_size + 1); /* +1 for terminating null char. */
-    bytes_to_read = buf_size;
-    pbuf = buf;
+    buf = g_new(char, buf_size);
     for(;;)
     {
-        char* found;
-        size = g_input_stream_read(stream, pbuf, bytes_to_read, cancellable, error);
-        if(size <=0) /* EOF or error */
+        gssize size = g_input_stream_read(stream, buf + filled, buf_size - filled,
+                                          cancellable, error);
+        if(size <= 0) /* EOF or error */
             break;
-        pbuf[size] = '\0'; /* make the string null terminated */
+        filled += size;
 
-        found = strstr(buf, priv->content_pattern);
-        if(found) /* the string is found in the buffer */
+        /* memmem() since the data may contain NUL bytes */
+        if(memmem(buf, filled, priv->content_pattern, pattern_len))
         {
             ret = TRUE;
             break;
         }
-        else if(size == bytes_to_read) /* if size < bytes_to_read, we're at EOF and there are no further data. */
+        /* Preserve the last <pattern_len-1> bytes, a match may begin there.
+         * A read may return less than asked, so count what we really have. */
+        if(filled >= pattern_len)
         {
-            /* Preserve the last <pattern_len-1> bytes and move them to 
-             * the beginning of the buffer.
-             * Append further data after this chunk of data at next read. */
-            int preserve_len = pattern_len - 1;
-            char* buf_end = buf + buf_size;
-            memmove(buf, buf_end - preserve_len, preserve_len);
-            pbuf = buf + preserve_len;
-            bytes_to_read = buf_size - preserve_len;
+            memmove(buf, buf + filled - (pattern_len - 1), pattern_len - 1);
+            filled = pattern_len - 1;
         }
     }
     g_free(buf);
@@ -906,7 +937,8 @@ static gboolean fm_search_job_match_file_type(FmVfsSearchEnumerator* priv, GFile
         const char* file_type = g_file_info_get_content_type(info);
         char** pmime_type;
         ret = FALSE;
-        for(pmime_type = priv->mime_types; *pmime_type; ++pmime_type)
+        /* the type may be unknown, then it matches nothing */
+        for(pmime_type = priv->mime_types; file_type && *pmime_type; ++pmime_type)
         {
             const char* mime_type = *pmime_type;
             /* For mime_type patterns such as image/* and audio/*,

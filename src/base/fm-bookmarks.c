@@ -140,7 +140,7 @@ static FmBookmarkItem* new_item(char* line)
 {
     FmBookmarkItem* item = g_slice_new0(FmBookmarkItem);
     char* sep;
-    sep = strchr(line, '\n');
+    sep = strpbrk(line, "\r\n");
     if(sep)
         *sep = '\0';
     sep = strchr(line, ' ');
@@ -170,8 +170,14 @@ static GList* load_bookmarks(GFile *file)
     g_free(fpath);
     if(f)
     {
-        while(fgets(buf, 1024, f))
+        gboolean continued = FALSE; /* inside of an over-long line */
+        while(fgets(buf, sizeof(buf), f))
         {
+            gboolean skip = continued;
+            continued = (strchr(buf, '\n') == NULL && !feof(f));
+            /* skip empty lines and lines which do not fit into the buffer */
+            if(skip || continued || buf[0] == '\n' || buf[0] == '\r' || buf[0] == ' ')
+                continue;
             item = new_item(buf);
             items = g_list_prepend(items, item);
         }
@@ -188,15 +194,15 @@ static void fm_bookmarks_init(FmBookmarks *self)
 
     self->file = g_file_new_for_path(fpath);
     g_free(fpath);
-    self->items = load_bookmarks(self->file);
-    if (!self->items) /* not found, use legacy file */
+    if (!g_file_query_exists(self->file, NULL)) /* not found, use legacy file */
     {
         g_object_unref(self->file);
         fpath = get_legacy_bookmarks_file();
         self->file = g_file_new_for_path(fpath);
         g_free(fpath);
-        self->items = load_bookmarks(self->file);
     }
+    /* an existing but empty file means the user has removed all bookmarks */
+    self->items = load_bookmarks(self->file);
     self->mon = g_file_monitor_file(self->file, 0, NULL, NULL);
     if (self->mon)
         g_signal_connect(self->mon, "changed", G_CALLBACK(on_changed), self);
@@ -399,9 +405,13 @@ FmBookmarkItem* fm_bookmarks_insert(FmBookmarks* bookmarks, FmPath* path, const 
 void fm_bookmarks_remove(FmBookmarks* bookmarks, FmBookmarkItem* item)
 {
     G_LOCK(bookmarks);
-    bookmarks->items = g_list_remove(bookmarks->items, item);
-    fm_bookmark_item_unref(item);
-    queue_save_bookmarks(bookmarks);
+    /* the item may be gone already if the list was reloaded meanwhile */
+    if (g_list_find(bookmarks->items, item))
+    {
+        bookmarks->items = g_list_remove(bookmarks->items, item);
+        fm_bookmark_item_unref(item);
+        queue_save_bookmarks(bookmarks);
+    }
     G_UNLOCK(bookmarks);
 }
 
@@ -437,8 +447,11 @@ void fm_bookmarks_rename(FmBookmarks* bookmarks, FmBookmarkItem* item, const cha
 void fm_bookmarks_reorder(FmBookmarks* bookmarks, FmBookmarkItem* item, int pos)
 {
     G_LOCK(bookmarks);
-    bookmarks->items = g_list_remove(bookmarks->items, item);
-    bookmarks->items = g_list_insert(bookmarks->items, item, pos);
-    queue_save_bookmarks(bookmarks);
+    if (g_list_find(bookmarks->items, item))
+    {
+        bookmarks->items = g_list_remove(bookmarks->items, item);
+        bookmarks->items = g_list_insert(bookmarks->items, item, pos);
+        queue_save_bookmarks(bookmarks);
+    }
     G_UNLOCK(bookmarks);
 }

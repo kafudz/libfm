@@ -225,6 +225,9 @@ static gint on_ask_rename(FmFileOpsJob* job, FmFileInfo* src, FmFileInfo* dest, 
     gtk_label_set_text(src_fi, tmp);
     g_free(tmp);
 
+    /* destination info may be forged and have no icon, then show source one */
+    if(fm_file_info_get_icon(dest))
+        icon = fm_file_info_get_icon(dest);
     gtk_image_set_from_gicon(dest_icon, G_ICON(icon), GTK_ICON_SIZE_DIALOG);
     disp_size = fm_file_info_get_disp_size(dest);
     if(disp_size)
@@ -294,7 +297,7 @@ static gint on_ask_rename(FmFileOpsJob* job, FmFileInfo* src, FmFileInfo* dest, 
 
     if(gtk_toggle_button_get_active(apply_all))
     {
-        if(res == RESPONSE_OVERWRITE || res == FM_FILE_OP_SKIP)
+        if(res == FM_FILE_OP_OVERWRITE || res == FM_FILE_OP_SKIP)
             data->default_opt = res;
     }
 

@@ -809,11 +809,11 @@ static GtkWidget* place_item_get_menu(FmPlacesItem* item, GtkWidget *widget)
         mnt = g_volume_get_mount(vol);
         if(mnt) /* mounted */
         {
-            g_object_unref(mnt);
             act = gtk_action_group_get_action(act_grp, "Mount");
             gtk_action_set_visible(act, FALSE);
             act = gtk_action_group_get_action(act_grp, "Unmount");
             gtk_action_set_sensitive(act, g_mount_can_unmount(mnt));
+            g_object_unref(mnt);
         }
         else /* not mounted */
         {

@@ -97,6 +97,7 @@ static gboolean _fm_file_ops_job_copy_file(FmFileOpsJob* job, GFile* src,
     GFileType type;
     guint64 size;
     GFile* new_dest = NULL;
+    char* disp_name = NULL;
     GFileCopyFlags flags;
     FmJob* fmjob = FM_JOB(job);
     FmPath *fm_dest;
@@ -138,6 +139,8 @@ _retry_query_src_info:
 
     size = g_file_info_get_size(inf);
     mode = g_file_info_get_attribute_uint32(inf, G_FILE_ATTRIBUTE_UNIX_MODE);
+    if(type == G_FILE_TYPE_SPECIAL) /* needed for the error message */
+        disp_name = g_strdup(g_file_info_get_display_name(inf));
 
     g_object_unref(inf);
     inf = NULL;
@@ -389,10 +392,12 @@ _retry_enum_children:
         {
             g_set_error(&err, G_IO_ERROR, G_IO_ERROR_FAILED,
                         _("Cannot copy file '%s': not supported"),
-                        g_file_info_get_display_name(inf));
+                        disp_name);
             fm_job_emit_error(fmjob, err, FM_JOB_ERROR_MODERATE);
             g_clear_error(&err);
+            delete_src = FALSE;
         }
+        g_free(disp_name);
         goto _file_copied;
 
     default:
@@ -556,6 +561,8 @@ _retry_move:
                 {
                 case FM_FILE_OP_RENAME:
                     dest = new_dest;
+                    fm_path_unref(fm_dest);
+                    fm_dest = fm_path_new_for_gfile(dest);
                     goto _retry_move;
                     break;
                 case FM_FILE_OP_OVERWRITE:
@@ -577,7 +584,8 @@ _retry_move:
                                     GFile* child = g_file_get_child(src, g_file_info_get_name(child_inf));
                                     GFile* child_dest = g_file_get_child(dest, g_file_info_get_name(child_inf));
                                     FmPath *child_path = fm_path_new_for_gfile(child);
-                                    _fm_file_ops_job_move_file(job, child, child_inf, child_dest, child_path, sub_src_folder, sub_dest_folder);
+                                    if(!_fm_file_ops_job_move_file(job, child, child_inf, child_dest, child_path, sub_src_folder, sub_dest_folder))
+                                        ret = FALSE;
                                     g_object_unref(child);
                                     g_object_unref(child_dest);
                                     g_object_unref(child_inf);
@@ -590,6 +598,8 @@ _retry_move:
                                         fm_job_emit_error(fmjob, err, FM_JOB_ERROR_MODERATE);
                                         g_error_free(err);
                                         err = NULL;
+                                        ret = FALSE;
+                                        break;
                                     }
                                     else /* EOF */
                                     {
@@ -609,14 +619,22 @@ _retry_move:
                             fm_job_emit_error(fmjob, err, FM_JOB_ERROR_MODERATE);
                             g_error_free(err);
                             err = NULL;
+                            ret = FALSE;
                             /* if(act == FM_JOB_RETRY)
                                 goto _retry_move; */
                         }
 
                         /* remove source dir after its content is merged with destination dir */
-                        if(!g_file_delete(src, fm_job_get_cancellable(fmjob), &err))
+                        if(!fm_job_is_cancelled(fmjob) &&
+                           !g_file_delete(src, fm_job_get_cancellable(fmjob), &err))
                         {
-                            fm_job_emit_error(fmjob, err, FM_JOB_ERROR_MODERATE);
+                            /* it is not empty if the user skipped some files
+                               or some of them failed (already reported) */
+                            if(!g_error_matches(err, G_IO_ERROR, G_IO_ERROR_NOT_EMPTY))
+                            {
+                                fm_job_emit_error(fmjob, err, FM_JOB_ERROR_MODERATE);
+                                ret = FALSE;
+                            }
                             g_error_free(err);
                             err = NULL;
                             /* FIXME: should this be recoverable? */
@@ -642,6 +660,7 @@ _retry_move:
                 err = NULL;
                 if(act == FM_JOB_RETRY)
                     goto _retry_move;
+                ret = FALSE;
             }
             fm_path_unref(fm_dest);
         }
@@ -886,9 +905,6 @@ _retry_query_dest_info:
         g_object_unref(src);
         if(dest != NULL)
             g_object_unref(dest);
-
-        if(!ret)
-            break;
     }
     /* restore updates for destination and source */
     if (df)
