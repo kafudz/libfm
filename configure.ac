@@ -20,11 +20,11 @@ m4_ifdef([AM_PROG_AR], [AM_PROG_AR])
 # Checks for programs.
 AC_PROG_CC
 AM_PROG_CC_C_O
-AM_PROG_LIBTOOL
+LT_INIT
 
 # Test if we address libfm-extra compilation only
 AC_ARG_WITH(extra-only,
-    [AC_HELP_STRING([--with-extra-only],
+    [AS_HELP_STRING([--with-extra-only],
         [disable all components but libfm-extra library])],
     [extra_only="${withval}"],
     [extra_only=no]
@@ -33,7 +33,7 @@ AM_CONDITIONAL(EXTRALIB_ONLY, [test x$extra_only = xyes])
 
 # Vala
 AC_ARG_ENABLE(old-actions,
-    [AC_HELP_STRING([--disable-old-actions],
+    [AS_HELP_STRING([--disable-old-actions],
         [disable old custom actions code if you have no decent Vala compiler])],
     [enable_actions="${enableval}"],
     [enable_actions=yes]
@@ -47,7 +47,7 @@ if test x"$enable_actions" = xyes; then
     else
         AM_PROG_VALAC([0.13])
         if test x"$VALAC" = xvalac; then
-            AC_ERROR([No Vala compiler found but it is required.])
+            AC_MSG_ERROR([No Vala compiler found but it is required.])
         fi
     fi
     ACTIONS_SUBDIR='actions'
@@ -61,7 +61,6 @@ AM_CONDITIONAL(HAVE_OLD_ACTIONS, [test x$ACTIONS_SUBDIR = xactions])
 # Checks for libraries.
 
 # Checks for header files.
-AC_HEADER_STDC
 
 # Checks for typedefs, structures, and compiler characteristics.
 
@@ -88,9 +87,9 @@ IT_PROG_INTLTOOL([0.40.0])
 
 dnl libgtk version
 AC_ARG_WITH(gtk,
-    [AC_HELP_STRING([--with-gtk=VER],
+    [AS_HELP_STRING([--with-gtk=VER],
         [choose Gtk+ version for libfm-gtk build (default=2)])
-AC_HELP_STRING([--without-gtk],
+AS_HELP_STRING([--without-gtk],
         [disable libfm-gtk build])],
     [ac_with_gtk="${withval}"],
     [ac_with_gtk=2]
@@ -186,7 +185,7 @@ fi
 #optional features
 
 AC_ARG_ENABLE(udisks,
-    [AC_HELP_STRING([--enable-udisks],
+    [AS_HELP_STRING([--enable-udisks],
         [build libfm with udisks support (Linux only) @<:@default=yes@:>@])],
     [enable_udisks="${enableval}"],
     [enable_udisks=no]
@@ -224,7 +223,7 @@ AS_IF([test x"$enable_exif" != x"no"], [
         AC_SUBST(EXIF_CFLAGS)
         AC_SUBST(EXIF_LIBS)],
         [AS_IF([test x"$enable_exif" = x"auto"], [enable_exif=no], [
-            AC_ERROR([Package requirements (libexif) were not met:
+            AC_MSG_ERROR([Package requirements (libexif) were not met:
 
 $EXIF_PKG_ERRORS
 ])])])])
@@ -233,7 +232,7 @@ $EXIF_PKG_ERRORS
 GTK_DOC_CHECK([1.14],[--flavour no-tmpl])
 
 AC_ARG_ENABLE(demo,
-    [AC_HELP_STRING([--enable-demo],
+    [AS_HELP_STRING([--enable-demo],
         [build libfm-demo file manager @<:@default=no@:>@])],
     [enable_demo="${enableval}"],
     [enable_demo=no]
@@ -273,7 +272,7 @@ fi
 AC_SUBST(FMINCLUDEADD)
 
 AC_ARG_ENABLE(debug,
-    [AC_HELP_STRING([--enable-debug],
+    [AS_HELP_STRING([--enable-debug],
         [build libfm with debug support @<:@default=no@:>@])],
     [enable_debug="${enableval}"],
     [enable_debug=no]
