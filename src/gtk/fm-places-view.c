@@ -482,6 +482,10 @@ static void fm_places_view_finalize(GObject *object)
     G_OBJECT_CLASS(fm_places_view_parent_class)->finalize(object);
 }
 
+/* icon-to-label distance in the sidebar is PLACES_ICON_GAP + PLACES_ICON_PAD */
+#define PLACES_ICON_GAP 12
+#define PLACES_ICON_PAD 3
+
 static void fm_places_view_init(FmPlacesView *self)
 {
     GtkTreeViewColumn* col;
@@ -509,6 +513,8 @@ static void fm_places_view_init(FmPlacesView *self)
     g_object_weak_ref(G_OBJECT(renderer), on_cell_renderer_pixbuf_destroy, GUINT_TO_POINTER(handler));
     fm_cell_renderer_pixbuf_set_fixed_size((FmCellRendererPixbuf*)renderer, fm_config->pane_icon_size, fm_config->pane_icon_size);
 
+    /* horizontal padding of the icon; it adds to the column spacing below */
+    g_object_set(renderer, "xpad", PLACES_ICON_PAD, NULL);
     gtk_tree_view_column_pack_start( col, renderer, FALSE );
     gtk_tree_view_column_set_attributes( col, renderer,
                                          "pixbuf", FM_PLACES_MODEL_COL_ICON, NULL );
@@ -526,8 +532,9 @@ static void fm_places_view_init(FmPlacesView *self)
                                        fm_places_model_mount_indicator_cell_data_func,
                                        NULL, NULL);
 
-    /* leave some room between the icon and its label */
-    gtk_tree_view_column_set_spacing(col, 6);
+    /* leave some room between the icon and its label:
+     * distance = column spacing + icon xpad (12 + 3 = 15 px) */
+    gtk_tree_view_column_set_spacing(col, PLACES_ICON_GAP);
 
     gtk_tree_view_append_column ( GTK_TREE_VIEW(self), col );
 

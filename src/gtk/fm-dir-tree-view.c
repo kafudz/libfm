@@ -513,6 +513,10 @@ static gboolean _fm_dir_tree_view_select_function(GtkTreeSelection *selection,
     return (fm_dir_tree_row_get_file_info(FM_DIR_TREE_MODEL(model), &it) != NULL);
 }
 
+/* icon-to-label distance is DIR_TREE_ICON_GAP + DIR_TREE_ICON_PAD (15 px) */
+#define DIR_TREE_ICON_GAP 12
+#define DIR_TREE_ICON_PAD 3
+
 static void fm_dir_tree_view_init(FmDirTreeView *view)
 {
     GtkTreeSelection* tree_sel;
@@ -525,6 +529,8 @@ static void fm_dir_tree_view_init(FmDirTreeView *view)
 
     col = gtk_tree_view_column_new();
     render = (GtkCellRenderer*)fm_cell_renderer_pixbuf_new();
+    /* same icon-to-label distance as the Places view: spacing + xpad */
+    g_object_set(render, "xpad", DIR_TREE_ICON_PAD, NULL);
     gtk_tree_view_column_pack_start(col, render, FALSE);
     gtk_tree_view_column_set_attributes(col, render,
                                         "pixbuf", FM_DIR_TREE_MODEL_COL_ICON,
@@ -534,6 +540,7 @@ static void fm_dir_tree_view_init(FmDirTreeView *view)
     gtk_tree_view_column_pack_start(col, render, TRUE);
     gtk_tree_view_column_set_attributes(col, render, "text", FM_DIR_TREE_MODEL_COL_DISP_NAME, NULL);
 
+    gtk_tree_view_column_set_spacing(col, DIR_TREE_ICON_GAP);
     gtk_tree_view_append_column(GTK_TREE_VIEW(view), col);
 
     tree_sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(view));
